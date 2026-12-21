@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VD开团助手</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- xlsx-js-style：兼容 SheetJS 读取，并支持导出单元格样式（红/黄底色） -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <script>
+    if (!window.XLSX) {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
+    }
+  </script>
+</head>
+<body>
+
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">VD</div>
+      <div>
+        <h1>VD开团助手</h1>
+        <p>导入微店订单与补邮表 → 按账号合并 → 统计商品数量与收入 → 补邮核对 → 导出 Excel</p>
+      </div>
+    </div>
+    <div class="topnav">
+      <button type="button" class="btn nav-btn" id="btnNew">新建</button>
+      <button type="button" class="btn nav-btn" id="btnArchiveNav">存档</button>
+    </div>
+    <div class="top-actions">
+      <span class="current-save" id="currentSaveName">当前：未保存</span>
+    </div>
+  </header>
+
+  <main id="workbenchView">
+
+  <!-- 1. 导入 -->
+  <section class="card" id="uploadCard">
+    <h2><span class="step">1</span>导入数据</h2>
+
+    <div class="dropzone" id="dropzone">
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.txt" hidden>
+      <div class="dz-icon">📄</div>
+      <p class="dz-title">点击选择文件，或把微店订单导出的文件拖到这里</p>
+      <p class="dz-sub">支持 .xlsx / .xls / .csv（订单明细导出）</p>
+    </div>
+    <div class="hint" id="fileInfo"></div>
+
+    <div class="rule-note">
+      <strong>合并规则说明：</strong>
+      同一「下单账号」合并为一条；追加订单的商品型号和数量累加；支付时间取最早订单；
+      已取消/已关闭订单不统计；已退款/已退货的商品型号从合并结果中剔除；
+      「退款关闭」表示取消退款、未发生退款，按正常订单完整统计。
+      <br>
+      <strong>规格与单价：</strong>导入后自动列出所有商品规格，可手动维护单价，也可把不同长规格名替换为统一简称。
+      <br>
+      <strong>赠品列：</strong>可设置「全员特典」「手速礼」「宣团礼」，报表会在商品型号列后依次生成对应列；未启用则自动隐藏该列，未获得的人留空。
+      <br>
+      <strong>补邮规则：</strong>补邮表按「下单账号」匹配；同一账号有效补邮金额按实付累加；0.01 视为补邮/改地址；补邮地址、姓名、手机号以最新有效补邮记录为准，地址为空则保留原地址。
+      <br>
+      <strong>显示与排序：</strong>商品型号统一显示为「型号*数量」；报表按支付时间从上到下排序，最早的在最前面。
+    </div>
+  </section>
+
+  <!-- 2. 字段映射与配置 -->
+  <section class="card hidden" id="mapCard">
+    <h2><span class="step">2</span>确认字段对应与规则配置</h2>
+    <p class="muted">系统已自动识别主表列名，如有偏差请手动调整；带 <span class="req">*</span> 为必填。</p>
+
+        <div class="map-grid" id="mapGrid"></div>
+
+    <div class="options">
+      <label class="opt">
+        <input type="checkbox" id="optExcludeCancel" checked>
+        <span>排除「已取消 / 已关闭 / 未付款」订单</span>
+      </label>
+      <label class="opt">
+        <input type="checkbox" id="optExcludeRefund" checked>
+        <span>自动剔除已退款/已退货商品</span>
+      </label>
+      <label class="opt">
+        <span>商品型号取值</span>
+        <select id="modelMode">
+          <option value="specFirst">优先规格/型号，规格为空时用商品名称（推荐）</option>
+          <option value="productFirst">优先商品名称，商品名称为空时用规格</option>
+          <option value="both">商品名称 + 规格 组合</option>
+        </select>
+      </label>
+    </div>
+
+    <!-- 商品规格替换：折叠启用 -->
+    <div class="config-block collapsible" id="specConfigBlock">
+      <div class="config-head">
+        <h3>
+          <label class="inline-check">
+            <input type="checkbox" id="optEnableSpecConfig">
+            <span>启用商品规格替换与手动单价</span>
+          </label>
+        </h3>
+      </div>
+      <div id="specConfigContent" class="config-content hidden">
+        <p class="muted">
+          导入后自动列出全部商品规格。可把长规格名改成统一简称，并填写单价；多个原始规格替换成同一显示名称时，报表会合并统计。
+        </p>
+        <div class="config-head" style="margin-top:12px;">
+          <h3>规格与单价列表</h3>
+          <button type="button" class="btn small" id="btnAddPriceRow">+ 新增规格 / 单价</button>
+        </div>
+        <div class="table-wrap mini">
+          <table class="config-table">
+            <thead>
+              <tr>
+                <th>原始商品规格名称</th>
+                <th>报表显示名称（可替换）</th>
+                <th>单价（元）</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="specPriceTbody">
+              <tr class="empty-row"><td colspan="4">导入数据后自动显示商品规格列表，也可点击右上角手动新增</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 三个赠品三列一行 -->
+    <div class="gift-row">
+      <!-- 全员特典 -->
+      <div class="config-block gift-card" id="bonusConfigBlock">
+        <div class="config-head">
+          <h3>
+            <label class="inline-check">
+              <input type="checkbox" id="optEnableBonus">
+              <span>启用全员特典</span>
+            </label>
+          </h3>
+        </div>
+        <div id="bonusConfigContent" class="config-content hidden">
+          <p class="muted">每个有效下单账号均赠送。</p>
+          <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+            <button type="button" class="btn small" id="btnAddBonusItem" disabled>+ 新增特典</button>
+          </div>
+          <div class="table-wrap mini">
+            <table class="config-table">
+              <thead>
+                <tr>
+                  <th>特典名称</th>
+                  <th>每人数量</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="bonusItemsTbody">
+                <tr class="empty-row"><td colspan="3">未启用，或点击“+ 新增特典”添加</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 手速礼 -->
+      <div class="config-block gift-card" id="speedGiftConfigBlock">
+        <div class="config-head">
+          <h3>
+            <label class="inline-check">
+              <input type="checkbox" id="optEnableSpeedGift">
+              <span>启用手速礼</span>
+            </label>
+          </h3>
+        </div>
+        <div id="speedGiftConfigContent" class="config-content hidden">
+          <p class="muted">按支付时间截止或前 N 名判定。</p>
+          <div class="options speed-options">
+            <label class="opt">
+              <span>判定方式</span>
+              <select id="speedGiftMode" disabled>
+                <option value="time">按支付时间（某时间之前支付）</option>
+                <option value="rank">按前多少个（前 N 名）</option>
+              </select>
+            </label>
+            <label class="opt" id="speedGiftTimeWrap">
+              <span>支付时间截止</span>
+              <input type="datetime-local" id="speedGiftDeadline" step="1" disabled>
+            </label>
+            <label class="opt hidden" id="speedGiftRankWrap">
+              <span>前多少名</span>
+              <input type="number" id="speedGiftTopN" min="1" step="1" value="10" disabled>
+            </label>
+            <label class="opt" id="speedGiftRankBasisWrap">
+              <span>名次依据</span>
+              <select id="speedGiftRankBasis" disabled>
+                <option value="order">按有效订单支付时间先后</option>
+                <option value="account">按合并后账号最早支付时间先后</option>
+              </select>
+            </label>
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin:8px 0;">
+            <button type="button" class="btn small" id="btnAddSpeedGiftItem" disabled>+ 新增手速礼</button>
+          </div>
+          <div class="table-wrap mini">
+            <table class="config-table">
+              <thead>
+                <tr>
+                  <th>手速礼名称</th>
+                  <th>赠送数量</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="speedGiftItemsTbody">
+                <tr class="empty-row"><td colspan="3">未启用，或点击“+ 新增手速礼”添加</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- 宣团礼 -->
+      <div class="config-block gift-card" id="promoGiftConfigBlock">
+        <div class="config-head">
+          <h3>
+            <label class="inline-check">
+              <input type="checkbox" id="optEnablePromoGift">
+              <span>启用宣团礼</span>
+            </label>
+          </h3>
+        </div>
+        <div id="promoGiftConfigContent" class="config-content hidden">
+          <p class="muted">按卖家备注识别，同一账号只加一份。</p>
+          <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+            <button type="button" class="btn small" id="btnAddPromoGiftItem" disabled>+ 新增宣团礼</button>
+          </div>
+          <div class="table-wrap mini">
+            <table class="config-table">
+              <thead>
+                <tr>
+                  <th>宣团礼名称</th>
+                  <th>赠送数量</th>
+                  <th>识别备注字段</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="promoGiftItemsTbody">
+                <tr class="empty-row"><td colspan="4">未启用，或点击“+ 新增宣团礼”添加</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 补邮：折叠启用 -->
+    <div class="config-block collapsible" id="topupMainBlock">
+      <div class="config-head">
+        <h3>
+          <label class="inline-check">
+            <input type="checkbox" id="optEnableTopup">
+            <span>启用补邮（导入补邮表并核对金额）</span>
+          </label>
+        </h3>
+      </div>
+      <div id="topupConfigContent" class="config-content hidden">
+        <!-- 补邮表导入 -->
+        <div class="topup-upload" id="topupUploadBlock">
+          <div class="topup-head">
+            <h3>导入补邮表（补邮链接导出表）</h3>
+            <div class="topup-actions">
+              <button type="button" class="btn small" id="btnChooseTopup">选择补邮表</button>
+              <button type="button" class="btn small danger" id="btnClearTopup" disabled>清除补邮表</button>
+            </div>
+          </div>
+          <input type="file" id="topupFileInput" accept=".xlsx,.xls,.csv,.txt" hidden>
+          <div class="hint" id="topupFileInfo">未导入补邮表（报表不显示补邮列）</div>
+
+          <div id="topupMapWrap" class="hidden">
+            <p class="muted" style="margin-top:10px;">补邮表字段对应（已自动识别，可手动调整；带 <span class="req">*</span> 为必填）：</p>
+            <div class="map-grid" id="topupMapGrid"></div>
+          </div>
+        </div>
+
+        <!-- 补邮设置 -->
+        <div class="config-block" id="topupConfigBlock" style="margin-top:14px;">
+          <div class="config-head">
+            <h3>补邮设置</h3>
+          </div>
+          <p class="muted">
+            普通地区默认补邮金额；特殊/偏远地区按「地址包含关键词」匹配，未命中用普通金额。标红优先于标黄；普通地区 0.01 改地址链接视为有效。
+          </p>
+          <div class="options">
+            <label class="opt">
+              <span>普通地区补邮金额</span>
+              <input type="number" id="topupNormalAmount" min="0" step="0.01" value="4">
+            </label>
+            <label class="opt">
+              <input type="checkbox" id="optTopupUnpaidRed" checked>
+              <span>未补邮标红</span>
+            </label>
+            <label class="opt">
+              <input type="checkbox" id="optTopupMismatchYellow" checked>
+              <span>补邮金额不匹配标黄</span>
+            </label>
+          </div>
+
+          <div class="config-head" style="margin-top:12px;">
+            <h3>特殊 / 偏远地区规则</h3>
+            <button type="button" class="btn small" id="btnAddTopupRegion">+ 新增地区规则</button>
+          </div>
+          <div class="table-wrap mini">
+            <table class="config-table">
+              <thead>
+                <tr>
+                  <th>地区关键词（多个用逗号/顿号分隔）</th>
+                  <th>补邮金额（元）</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="topupRegionTbody">
+                <tr class="empty-row"><td colspan="3">未设置，点击“+ 新增地区规则”</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn primary" id="btnSave">保存</button>
+      <button class="btn secondary" id="btnReset">清空重置</button>
+      <button class="btn primary" id="btnBuild">生成合并报表</button>
+    </div>
+  </section>
+
+  <!-- 3. 报表 -->
+  <section class="card hidden" id="resultCard">
+    <h2><span class="step">3</span>合并报表结果</h2>
+
+    <div class="summary-grid" id="summaryGrid"></div>
+
+    <div class="toolbar">
+          <div class="tabs">
+        <button class="tab active" data-tab="accounts">合并后账号表</button>
+        <button class="tab" data-tab="products">按商品统计</button>
+        <button class="tab" data-tab="combos">组合统计</button>
+        <button class="tab" data-tab="details">合并明细核对</button>
+      </div>
+      <div class="toolbar-right">
+        <input type="search" id="searchBox" placeholder="搜索账号 / 订单号 / 收货人 / 手机 / 型号 / 特典 / 补邮…">
+        <button class="btn primary" id="btnExport">导出 Excel</button>
+      </div>
+    </div>
+
+       <div class="tab-panel" id="panel-accounts"></div>
+    <div class="tab-panel hidden" id="panel-products"></div>
+    <div class="tab-panel hidden" id="panel-combos"></div>
+    <div class="tab-panel hidden" id="panel-details"></div>
+  </section>
+
+  </main>
+
+  <!-- 存档视图 -->
+  <section class="card hidden" id="archiveView">
+    <div class="archive-head">
+      <div>
+        <h2 style="margin-bottom:4px;">我的存档</h2>
+        <p class="muted" style="margin:0;">保存的团购配置和数据，点击卡片可查看或修改。</p>
+      </div>
+      <div class="archive-actions">
+        <button type="button" class="btn small" id="btnImportBackup">导入备份</button>
+        <button type="button" class="btn small" id="btnExportBackup">导出备份</button>
+        <input type="file" id="importBackupInput" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <div id="archiveList" class="archive-list"></div>
+  </section>
+
+  <footer class="footer">所有数据均在本地浏览器中处理，不会上传到任何服务器。</footer>
+
+  <!-- 保存弹窗 -->
+  <div class="modal-mask hidden" id="saveModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>保存存档</h3>
+        <button type="button" class="modal-close" id="btnCloseSaveModal">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="modal-label">存档名称</label>
+        <input type="text" id="saveNameInput" class="modal-input" placeholder="例如：啵波兔 12月团" maxlength="60">
+        <div id="saveNameHint" class="modal-hint"></div>
+
+        <div class="modal-sub">
+          <span>当前数据摘要</span>
+          <span id="saveSummaryText"></span>
+        </div>
+
+        <div class="save-existing">
+          <div class="save-existing-title">已有存档（点击可填入名称覆盖）</div>
+          <div id="saveExistingList" class="save-existing-list"></div>
+        </div>
+
+        <div id="overwriteConfirmBox" class="overwrite-box hidden">
+          该名称已存在，再次点击「确认覆盖」将覆盖原存档。
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn secondary" id="btnCancelSave">取消</button>
+        <button type="button" class="btn primary" id="btnConfirmSave">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
