@@ -407,8 +407,56 @@
       </div>
     </div>
   </div>
+
+  <!-- 发布云端外链弹窗 -->
+  <div class="modal-mask hidden" id="publishModal">
+    <div class="modal pub-modal">
+      <div class="modal-head">
+        <h3 id="publishModalTitle">生成云端核对外链</h3>
+        <button type="button" class="modal-close" id="btnClosePublishModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="publishExistingBox" class="publish-existing hidden">
+          <div class="pub-link-label">当前外链（重新发布将覆盖内容，链接不变）</div>
+          <div class="pub-link-box">
+            <input type="text" id="publishExistingUrl" class="modal-input" readonly>
+            <button type="button" class="btn small primary" id="btnCopyExistingUrl">复制链接</button>
+          </div>
+          <div class="pub-status-line" id="publishStatusLine"></div>
+          <div class="pub-existing-actions">
+            <button type="button" class="btn small secondary" id="btnShowReconfig">重新配置 / 更新内容</button>
+            <button type="button" class="btn small danger" id="btnDeactivatePublish">停用外链</button>
+            <button type="button" class="btn small primary hidden" id="btnActivatePublish">重新启用 / 发布</button>
+          </div>
+        </div>
+
+        <div id="publishFormBox">
+          <label class="modal-label">团名称 <span class="req">*</span></label>
+          <input type="text" id="publishTitleInput" class="modal-input" placeholder="例如：啵波兔 12月团" maxlength="60">
+
+          <label class="modal-label" style="margin-top:12px;">买家页顶部备注（选填，红字显示）</label>
+          <input type="text" id="publishNoteInput" class="modal-input" placeholder="例如：请核对地址，有问题今晚8点前联系团长" maxlength="120">
+
+          <label class="opt" style="margin-top:12px;">
+            <input type="checkbox" id="publishShowTopup" checked>
+            <span>给买家查看补邮金额</span>
+          </label>
+
+          <label class="modal-label" style="margin-top:12px;">发布口令（团长暗号）</label>
+          <input type="text" id="publishPassInput" class="modal-input" placeholder="默认口令 vd888888">
+
+          <div id="publishHint" class="modal-hint"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn secondary" id="btnCancelPublish">取消</button>
+        <button type="button" class="btn primary" id="btnConfirmPublish">发布外链</button>
+      </div>
+    </div>
+  </div>
 </div>
 
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

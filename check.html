@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>订单核对</title>
+  <script src="config.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #f2f6f4;
+      color: #1f2937;
+      line-height: 1.55;
+    }
+    .wrap {
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 20px 16px 60px;
+      min-height: 100dvh;
+    }
+    .top-card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 20px 18px;
+      border: 1px solid #e5e7eb;
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+      margin-bottom: 16px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      color: #0f172a;
+    }
+    .sub {
+      font-size: 13px;
+      color: #64748b;
+      margin: 0 0 16px;
+    }
+    .note-red {
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      line-height: 1.6;
+      word-break: break-word;
+    }
+    .field-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .phone-input {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      font-size: 16px;
+      outline: none;
+      color: #0f172a;
+      background: #fff;
+    }
+    .phone-input:focus {
+      border-color: #07c160;
+      box-shadow: 0 0 0 2px rgba(7, 193, 96, 0.12);
+    }
+    .btn {
+      width: 100%;
+      margin-top: 12px;
+      padding: 13px 16px;
+      border: none;
+      border-radius: 12px;
+      background: #07c160;
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:active { opacity: 0.85; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .result-modal-mask {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+    }
+    .result-modal {
+      width: 100%;
+      max-width: 640px;
+      max-height: 92dvh;
+      overflow-y: auto;
+      background: #f8fafc;
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 20px 60px rgba(15, 23, 42, 0.35);
+    }
+    .result-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .result-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0;
+    }
+    .close-btn {
+      border: none;
+      background: #e2e8f0;
+      color: #334155;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .account-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 14px 14px 12px;
+      margin-bottom: 12px;
+    }
+    .kv {
+      display: grid;
+      grid-template-columns: 96px 1fr;
+      gap: 6px 10px;
+      font-size: 13.5px;
+      margin-bottom: 8px;
+    }
+    .kv .k { color: #64748b; }
+    .kv .v { color: #0f172a; word-break: break-word; }
+    .v.money { color: #059669; font-weight: 700; }
+    .v.model { font-weight: 700; }
+    .section-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #334155;
+      margin: 10px 0 6px;
+      padding-top: 8px;
+      border-top: 1px dashed #e2e8f0;
+    }
+    .detail-toggle {
+      margin-top: 8px;
+      width: 100%;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .detail-box {
+      margin-top: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      color: #334155;
+    }
+    .detail-order {
+      padding: 8px 0;
+      border-bottom: 1px dashed #cbd5e1;
+    }
+    .detail-order:last-child { border-bottom: none; }
+    .detail-order-head {
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 4px;
+      word-break: break-all;
+    }
+    .msg-error {
+      background: #fef2f2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      margin-top: 12px;
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 420px) {
+      .kv { grid-template-columns: 84px 1fr; }
+      .result-modal { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top-card">
+    <h1 id="pageTitle">订单核对</h1>
+    <p class="sub">请输入收货人手机号，查询自己的订单信息</p>
+
+    <div id="topNote" class="note-red hidden"></div>
+
+    <label class="field-label" for="phoneInput">收货人手机号</label>
+    <input id="phoneInput" class="phone-input" type="tel" inputmode="numeric" maxlength="11" placeholder="请输入11位收货手机号">
+    <button id="btnQuery" class="btn">确认查询</button>
+    <div id="inlineMsg" class="hidden"></div>
+  </div>
+</div>
+
+<div id="resultMask" class="result-modal-mask hidden">
+  <div class="result-modal" id="resultModal">
+    <div class="result-head">
+      <h2 class="result-title" id="resultTitle">我的订单核对</h2>
+      <button type="button" class="close-btn" id="btnCloseResult">×</button>
+    </div>
+    <div id="resultNote" class="note-red hidden"></div>
+    <div id="resultBody"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const cfg = window.VD_CONFIG || {};
+  const SUPABASE_URL = String(cfg.supabaseUrl || '').replace(/\/+$/, '');
+  const SUPABASE_ANON_KEY = String(cfg.supabaseAnonKey || '');
+
+  const params = new URLSearchParams(window.location.search);
+  const token = (params.get('g') || '').trim();
+
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatMoney(n) {
+    const num = Number(n) || 0;
+    return '¥' + num.toFixed(2);
+  }
+
+  function normalizePhone(raw) {
+    let s = String(raw || '').replace(/[\s\-()（）]/g, '');
+    if (/^\+\d+/.test(s)) s = s.replace(/^\+86/, '').replace(/^86/, '');
+    if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, '');
+    return s;
+  }
+
+  function showInlineError(msg) {
+    const el = $('inlineMsg');
+    el.className = 'msg-error';
+    el.textContent = msg;
+  }
+
+  function hideInlineError() {
+    const el = $('inlineMsg');
+    el.className = 'hidden';
+    el.textContent = '';
+  }
+
+  async function callQuery(phone) {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+      throw new Error('页面尚未配置云端地址，请联系团长');
+    }
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/vd_query_buyer`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_token: token, p_phone: phone })
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) {}
+    if (!res.ok) {
+      const msg = data && (data.message || data.error) ? (data.message || data.error) : text;
+      throw new Error(msg || `查询失败 (${res.status})`);
+    }
+    return data;
+  }
+
+  function renderRow(payload, showTopup) {
+    const parts = [];
+
+    parts.push(`
+      <div class="kv">
+        <div class="k">下单账号</div><div class="v">${escapeHtml(payload.a || '—')}</div>
+        <div class="k">订单编号</div><div class="v">${escapeHtml(payload.o || '—')}</div>
+        <div class="k">收货人姓名</div><div class="v">${escapeHtml(payload.n || '—')}</div>
+        <div class="k">收货人手机号</div><div class="v">${escapeHtml(payload.p || '—')}</div>
+        <div class="k">收货地址</div><div class="v">${escapeHtml(payload.ad || '—')}</div>
+        <div class="k">商品型号和件数</div><div class="v model">${escapeHtml(payload.m || '—')}</div>
+    `);
+
+    if (payload.b) {
+      parts.push(`<div class="k">全员特典</div><div class="v">${escapeHtml(payload.b)}</div>`);
+    }
+    if (payload.s) {
+      parts.push(`<div class="k">手速礼</div><div class="v">${escapeHtml(payload.s)}</div>`);
+    }
+    if (payload.pr) {
+      parts.push(`<div class="k">宣团礼</div><div class="v">${escapeHtml(payload.pr)}</div>`);
+    }
+
+    if (showTopup) {
+      const tpText = payload.tp !== '' && payload.tp !== undefined && payload.tp !== null
+        ? formatMoney(payload.tp)
+        : (payload.tpt || '未补邮');
+      parts.push(`<div class="k">补邮</div><div class="v">${escapeHtml(tpText)}</div>`);
+    }
+
+    parts.push(`
+        <div class="k">支付时间</div><div class="v">${escapeHtml(payload.t || '—')}</div>
+        <div class="k">实付金额</div><div class="v money">${formatMoney(payload.amt)}</div>
+      </div>
+    `);
+
+    const details = Array.isArray(payload.d) ? payload.d : [];
+    if (details.length) {
+      parts.push(`<button type="button" class="detail-toggle">展开明细</button>`);
+      const detailHtml = details.map((d) => `
+        <div class="detail-order">
+          <div class="detail-order-head">订单号：${escapeHtml(d.o || '—')}</div>
+          <div>支付时间：${escapeHtml(d.t || '—')}</div>
+          <div>商品：${escapeHtml(d.m || '—')}</div>
+          <div>实付：${formatMoney(d.a)}</div>
+        </div>
+      `).join('');
+      parts.push(`<div class="detail-box hidden">${detailHtml}</div>`);
+    }
+
+    return `<div class="account-card">${parts.join('')}</div>`;
+  }
+
+  function showResultModal(data, phone) {
+    $('resultTitle').textContent = data.title ? `${data.title} - 订单核对` : '我的订单核对';
+
+    const noteEl = $('resultNote');
+    if (data.note && String(data.note).trim()) {
+      noteEl.textContent = data.note;
+      noteEl.classList.remove('hidden');
+    } else {
+      noteEl.classList.add('hidden');
+      noteEl.textContent = '';
+    }
+
+    const body = $('resultBody');
+    const showTopup = !!data.show_topup;
+
+    if (!data.rows || !data.rows.length) {
+      body.innerHTML = `<div class="msg-error">未找到手机号 ${escapeHtml(phone)} 对应的订单，请检查号码是否正确或联系团长。</div>`;
+    } else {
+      body.innerHTML = data.rows.map((p) => renderRow(p, showTopup)).join('');
+    }
+
+    body.querySelectorAll('.detail-toggle').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const box = btn.nextElementSibling;
+        if (!box) return;
+        const isHidden = box.classList.contains('hidden');
+        box.classList.toggle('hidden', !isHidden);
+        btn.textContent = isHidden ? '收起明细' : '展开明细';
+      });
+    });
+
+    $('resultMask').classList.remove('hidden');
+  }
+
+  async function doQuery() {
+    hideInlineError();
+
+    if (!token) {
+      showInlineError('链接缺少团编号，请联系团长重新获取外链。');
+      return;
+    }
+
+    const rawPhone = $('phoneInput').value;
+    const phone = normalizePhone(rawPhone);
+    if (!/^1\d{10}$/.test(phone)) {
+      showInlineError('请输入正确的11位收货人手机号。');
+      return;
+    }
+
+    const btn = $('btnQuery');
+    btn.disabled = true;
+    btn.textContent = '查询中…';
+
+    try {
+      const data = await callQuery(phone);
+      if (!data || data.status === 'not_found') {
+        showInlineError('该核对链接不存在或已删除，请联系团长。');
+      } else if (data.status === 'inactive') {
+        showInlineError('该核对链接已被团长停用，请联系团长。');
+      } else if (data.status === 'ok') {
+        showResultModal(data, phone);
+      } else {
+        showInlineError('查询异常，请稍后重试。');
+      }
+    } catch (err) {
+      console.error(err);
+      showInlineError('查询失败：' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '确认查询';
+    }
+  }
+
+  $('btnQuery').addEventListener('click', doQuery);
+  $('phoneInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') doQuery();
+  });
+  $('btnCloseResult').addEventListener('click', () => {
+    $('resultMask').classList.add('hidden');
+  });
+  $('resultMask').addEventListener('click', (e) => {
+    if (e.target === $('resultMask')) {
+      $('resultMask').classList.add('hidden');
+    }
+  });
+})();
+</script>
+</body>
+</html>

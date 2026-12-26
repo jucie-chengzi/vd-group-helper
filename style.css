@@ -1157,3 +1157,79 @@ td.gift-cell:empty { background: #fff; }
   gap: 10px;
   margin-top: 18px;
 }
+/* ================= 存档外链按钮与发布弹窗 ================= */
+.archive-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.archive-link-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s;
+  padding: 0;
+}
+
+.archive-link-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+
+.pub-modal {
+  max-width: 560px;
+}
+
+.publish-existing {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.pub-link-label {
+  font-size: 12.5px;
+  color: #64748b;
+  margin-bottom: 6px;
+}
+
+.pub-link-box {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.pub-link-box .modal-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.pub-status-line {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #059669;
+  font-weight: 600;
+}
+
+.pub-status-line.inactive {
+  color: #b91c1c;
+}
+
+.pub-existing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}

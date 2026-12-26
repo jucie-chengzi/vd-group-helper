@@ -2607,9 +2607,9 @@
     const rowsHtml = filtered.map((c) => `
       <tr>
         <td class="wrap"><div class="model-text">${escapeHtml(c.combo)}</div></td>
+        <td class="num">${c.sets}</td>
         <td class="num">${c.accountCount}</td>
         <td class="num">${c.ratio}%</td>
-        <td class="num">${c.sets}</td>
         <td class="num money">${formatMoney(c.totalAmount)}</td>
         <td class="wrap">${escapeHtml(c.sampleAccounts.join('、'))}${c.accountCount > 5 ? ` 等 ${c.accountCount} 人` : ''}</td>
       </tr>
@@ -2621,9 +2621,9 @@
           <thead>
             <tr>
               <th>购买组合</th>
+              <th class="num">套数</th>
               <th class="num">账号数</th>
               <th class="num">占比</th>
-              <th class="num">套数</th>
               <th class="num">商品总收入</th>
               <th>示例账号</th>
             </tr>
@@ -2872,14 +2872,14 @@
 
     // Sheet4 组合统计
     const comboAoa = [
-      ['购买组合', '账号数', '占比', '套数', '商品总收入', '示例账号']
+      ['购买组合', '套数', '账号数', '占比', '商品总收入', '示例账号']
     ];
     (combos || []).forEach((c) => {
       comboAoa.push([
         c.combo,
+        c.sets,
         c.accountCount,
         `${c.ratio}%`,
-        c.sets,
         c.totalAmount,
         c.sampleAccounts.join('、')
       ]);
@@ -3167,7 +3167,15 @@
             <div class="archive-meta">最后修改：${escapeHtml(formatArchiveTime(s.updatedAt))}</div>
             <div class="archive-summary">${escapeHtml(summaryText)}</div>
           </div>
-          <button type="button" class="archive-del" data-id="${escapeHtml(s.id)}" title="删除存档">×</button>
+          <div class="archive-ops">
+            <button type="button" class="archive-link-btn" data-id="${escapeHtml(s.id)}" title="生成/管理云端核对外链">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+              </svg>
+            </button>
+            <button type="button" class="archive-del" data-id="${escapeHtml(s.id)}" title="删除存档">×</button>
+          </div>
         </div>
       `;
     }).join('');
@@ -3179,6 +3187,13 @@
       });
     });
 
+    archiveListEl.querySelectorAll('.archive-link-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPublishForSave(btn.dataset.id);
+      });
+    });
+
     archiveListEl.querySelectorAll('.archive-del').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -3187,10 +3202,27 @@
     });
   }
 
-  function deleteSave(id) {
+  async function deleteSave(id) {
     const target = saves.find((s) => s.id === id);
     if (!target) return;
-    if (!confirm(`确定删除存档「${target.name}」吗？删除后无法恢复。`)) return;
+
+    const hasCloud = !!(target.publishInfo && target.publishInfo.token);
+    const msg = hasCloud
+      ? `确定删除存档「${target.name}」吗？\n该存档已生成云端外链，删除将同时删除云端外链数据，买家打开会提示不存在。`
+      : `确定删除存档「${target.name}」吗？删除后无法恢复。`;
+    if (!confirm(msg)) return;
+
+    if (hasCloud) {
+      const pass = localStorage.getItem('vd_publish_pass') || '';
+      try {
+        await callSupabaseRpc('vd_delete_group', {
+          p_token: target.publishInfo.token,
+          p_pass: pass
+        });
+      } catch (err) {
+        alert('云端外链删除失败：' + err.message + '\n本地存档仍会继续删除，请稍后确认云端数据。');
+      }
+    }
 
     saves = saves.filter((s) => s.id !== id);
     persistSaves();
@@ -3204,7 +3236,7 @@
     renderArchiveList();
   }
 
-  function openSave(id) {
+  function openSave(id, opts) {
     const save = saves.find((s) => s.id === id);
     if (!save) return;
 
@@ -3345,6 +3377,10 @@
     showWorkbenchView();
     if (!didAutoBuild) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    if (opts && opts.thenOpenPublish) {
+      openPublishModal(save.id);
     }
   }
 
@@ -3623,4 +3659,328 @@
   }
 
   initArchiveSystem();
+
+  // ================= 云端外链系统 =================
+  const SUPABASE_URL = String((window.VD_CONFIG && window.VD_CONFIG.supabaseUrl) || '').replace(/\/+$/, '');
+  const SUPABASE_ANON_KEY = String((window.VD_CONFIG && window.VD_CONFIG.supabaseAnonKey) || '');
+
+  const publishModalEl = $('publishModal');
+  const publishModalTitleEl = $('publishModalTitle');
+  const btnClosePublishModalEl = $('btnClosePublishModal');
+  const btnCancelPublishEl = $('btnCancelPublish');
+  const btnConfirmPublishEl = $('btnConfirmPublish');
+  const publishExistingBoxEl = $('publishExistingBox');
+  const publishExistingUrlEl = $('publishExistingUrl');
+  const btnCopyExistingUrlEl = $('btnCopyExistingUrl');
+  const publishStatusLineEl = $('publishStatusLine');
+  const btnShowReconfigEl = $('btnShowReconfig');
+  const btnDeactivatePublishEl = $('btnDeactivatePublish');
+  const btnActivatePublishEl = $('btnActivatePublish');
+  const publishFormBoxEl = $('publishFormBox');
+  const publishTitleInputEl = $('publishTitleInput');
+  const publishNoteInputEl = $('publishNoteInput');
+  const publishShowTopupEl = $('publishShowTopup');
+  const publishPassInputEl = $('publishPassInput');
+  const publishHintEl = $('publishHint');
+
+  let publishingSaveId = null;
+  let publishFormVisible = false;
+
+  function normalizePhone11(raw) {
+    let s = String(raw ?? '').replace(/[\s\-()（）]/g, '');
+    if (/^\+\d+/.test(s)) s = s.replace(/^\+86/, '').replace(/^86/, '');
+    if (/^\d+\.0+$/.test(s)) s = s.replace(/\.0+$/, '');
+    return s;
+  }
+
+  function generatePublishToken() {
+    const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
+    let s = 'vd_';
+    for (let i = 0; i < 10; i++) {
+      s += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return s;
+  }
+
+  function getPublishUrl(token) {
+    const base = window.location.href.split('#')[0].split('?')[0].replace(/[^/]*$/, '');
+    return `${base}check.html?g=${encodeURIComponent(token)}`;
+  }
+
+  async function callSupabaseRpc(fnName, body) {
+    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+      throw new Error('未配置 Supabase，请检查 config.js');
+    }
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+      method: 'POST',
+      headers: {
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body || {})
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) {}
+    if (!res.ok) {
+      const msg = data && (data.message || data.error || data.hint)
+        ? (data.message || data.error || data.hint)
+        : text;
+      throw new Error(msg || `请求失败 (${res.status})`);
+    }
+    return data;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        alert('链接已复制');
+      }).catch(() => {
+        fallbackCopy(text);
+      });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    const input = publishExistingUrlEl;
+    input.value = text;
+    input.select();
+    try {
+      document.execCommand('copy');
+      alert('链接已复制');
+    } catch (e) {
+      alert('复制失败，请手动长按复制');
+    }
+  }
+
+  function buildPublishRows() {
+    const accounts = (state.report && state.report.accounts) || [];
+    const showTopupCol = !!(state.report && state.report.showTopupCol);
+    const out = [];
+
+    accounts.forEach((acc) => {
+      const phones = new Set();
+      const p0 = normalizePhone11(acc.phone);
+      if (/^1\d{10}$/.test(p0)) phones.add(p0);
+
+      (acc.orders || []).forEach((o) => {
+        const p = normalizePhone11(o.phone);
+        if (/^1\d{10}$/.test(p)) phones.add(p);
+      });
+
+      if (!phones.size) return;
+
+      const payload = {
+        a: acc.accountDisplay || '',
+        o: acc.orderIdText || '',
+        n: acc.receiver || '',
+        p: acc.phone || '',
+        ad: acc.address || '',
+        m: acc.modelText || '',
+        b: acc.bonusText || '',
+        s: acc.speedGiftText || '',
+        pr: acc.promoGiftText || '',
+        t: acc.payTimeText || '',
+        amt: round2(acc.totalAmount || 0),
+        tp: showTopupCol ? (acc.topupPaid ? round2(acc.topupAmount || 0) : '') : '',
+        tpt: showTopupCol ? (acc.topupText || '未补邮') : '',
+        d: (acc.orders || []).map((o) => ({
+          o: o.orderIdRaw || o.orderId || '',
+          t: formatTime(o.payTime) || '',
+          m: (o.models || []).map((md) => `${cleanModelLabel(md.label)}*${md.qty}`).join('，'),
+          a: round2(o.netAmount || 0)
+        }))
+      };
+
+      phones.forEach((ph) => {
+        out.push({ p: ph, d: payload });
+      });
+    });
+
+    return out;
+  }
+
+  function openPublishForSave(saveId) {
+    if (saveId === currentSaveId && state.report && state.report.accounts) {
+      openPublishModal(saveId);
+      return;
+    }
+    openSave(saveId, { thenOpenPublish: true });
+  }
+
+  function openPublishModal(saveId) {
+    const save = saves.find((s) => s.id === saveId);
+    if (!save) return;
+
+    publishingSaveId = saveId;
+    publishFormVisible = false;
+
+    const info = save.publishInfo;
+    const pass = localStorage.getItem('vd_publish_pass') || 'vd888888';
+    publishPassInputEl.value = pass;
+
+    if (info && info.token) {
+      publishModalTitleEl.textContent = '管理云端核对外链';
+      publishExistingBoxEl.classList.remove('hidden');
+      publishExistingUrlEl.value = info.url || getPublishUrl(info.token);
+      if (info.active) {
+        publishStatusLineEl.textContent = '状态：启用中';
+        publishStatusLineEl.classList.remove('inactive');
+        btnDeactivatePublishEl.classList.remove('hidden');
+        btnActivatePublishEl.classList.add('hidden');
+      } else {
+        publishStatusLineEl.textContent = '状态：已停用（买家打开会提示失效）';
+        publishStatusLineEl.classList.add('inactive');
+        btnDeactivatePublishEl.classList.add('hidden');
+        btnActivatePublishEl.classList.remove('hidden');
+      }
+
+      publishTitleInputEl.value = info.title || save.name || '';
+      publishNoteInputEl.value = info.note || '';
+      publishShowTopupEl.checked = info.showTopup !== false;
+
+      publishFormBoxEl.classList.add('hidden');
+      btnConfirmPublishEl.textContent = '重新发布（覆盖原链接）';
+    } else {
+      publishModalTitleEl.textContent = '生成云端核对外链';
+      publishExistingBoxEl.classList.add('hidden');
+      publishFormBoxEl.classList.remove('hidden');
+      publishFormVisible = true;
+
+      publishTitleInputEl.value = save.name || '';
+      publishNoteInputEl.value = '';
+      publishShowTopupEl.checked = true;
+      btnConfirmPublishEl.textContent = '发布外链';
+    }
+
+    publishHintEl.textContent = '';
+    publishModalEl.classList.remove('hidden');
+    publishModalEl.scrollTop = 0;
+  }
+
+  function closePublishModal() {
+    publishModalEl.classList.add('hidden');
+    publishingSaveId = null;
+  }
+
+  async function doPublishCurrent() {
+    const save = saves.find((s) => s.id === publishingSaveId);
+    if (!save) return;
+
+    const title = publishTitleInputEl.value.trim();
+    if (!title) {
+      publishHintEl.textContent = '请输入团名称';
+      publishTitleInputEl.focus();
+      return;
+    }
+
+    const note = publishNoteInputEl.value.trim();
+    const showTopup = publishShowTopupEl.checked;
+    const pass = publishPassInputEl.value.trim();
+    localStorage.setItem('vd_publish_pass', pass);
+
+    if (!state.report || !state.report.accounts) {
+      publishHintEl.textContent = '当前存档尚未生成报表，请先打开存档并生成合并报表。';
+      return;
+    }
+
+    const rows = buildPublishRows();
+    if (!rows.length) {
+      publishHintEl.textContent = '没有可发布的收货人手机号数据。';
+      return;
+    }
+
+    const oldToken = save.publishInfo && save.publishInfo.token;
+    const token = oldToken || generatePublishToken();
+
+    btnConfirmPublishEl.disabled = true;
+    btnConfirmPublishEl.textContent = '发布中…';
+    publishHintEl.textContent = '';
+
+    try {
+      await callSupabaseRpc('vd_publish_group', {
+        p_token: token,
+        p_pass: pass,
+        p_title: title,
+        p_note: note,
+        p_show_topup: showTopup,
+        p_rows: rows
+      });
+
+      const url = getPublishUrl(token);
+      save.publishInfo = {
+        token,
+        url,
+        title,
+        note,
+        showTopup,
+        active: true,
+        updatedAt: new Date().toISOString()
+      };
+      save.updatedAt = new Date().toISOString();
+      persistSaves();
+
+      alert(oldToken ? '重新发布成功，原外链内容已更新。' : '发布成功，已生成买家核对外链。');
+      openPublishModal(save.id);
+    } catch (err) {
+      console.error(err);
+      publishHintEl.textContent = '发布失败：' + err.message;
+    } finally {
+      btnConfirmPublishEl.disabled = false;
+      btnConfirmPublishEl.textContent = oldToken ? '重新发布（覆盖原链接）' : '发布外链';
+    }
+  }
+
+  async function doDeactivatePublish() {
+    const save = saves.find((s) => s.id === publishingSaveId);
+    if (!save || !save.publishInfo || !save.publishInfo.token) return;
+
+    if (!confirm('确定停用该外链吗？停用后买家打开会提示链接已失效。')) return;
+
+    const pass = publishPassInputEl.value.trim() || localStorage.getItem('vd_publish_pass') || '';
+    try {
+      await callSupabaseRpc('vd_deactivate_group', {
+        p_token: save.publishInfo.token,
+        p_pass: pass
+      });
+      save.publishInfo.active = false;
+      save.publishInfo.updatedAt = new Date().toISOString();
+      persistSaves();
+      alert('外链已停用');
+      openPublishModal(save.id);
+    } catch (err) {
+      alert('停用失败：' + err.message);
+    }
+  }
+
+  btnClosePublishModalEl.addEventListener('click', closePublishModal);
+  btnCancelPublishEl.addEventListener('click', closePublishModal);
+  publishModalEl.addEventListener('click', (e) => {
+    if (e.target === publishModalEl) closePublishModal();
+  });
+
+  btnCopyExistingUrlEl.addEventListener('click', () => {
+    if (publishExistingUrlEl.value) copyText(publishExistingUrlEl.value);
+  });
+
+  btnShowReconfigEl.addEventListener('click', () => {
+    publishFormBoxEl.classList.remove('hidden');
+    publishFormVisible = true;
+    btnConfirmPublishEl.textContent = '重新发布（覆盖原链接）';
+    publishTitleInputEl.focus();
+  });
+
+  btnDeactivatePublishEl.addEventListener('click', doDeactivatePublish);
+
+  btnActivatePublishEl.addEventListener('click', () => {
+    publishFormBoxEl.classList.remove('hidden');
+    publishFormVisible = true;
+    btnConfirmPublishEl.textContent = '重新启用并发布';
+    publishTitleInputEl.focus();
+  });
+
+  btnConfirmPublishEl.addEventListener('click', doPublishCurrent);
 })();
