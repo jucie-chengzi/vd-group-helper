@@ -3787,12 +3787,52 @@
         amt: round2(acc.totalAmount || 0),
         tp: showTopupCol ? (acc.topupPaid ? round2(acc.topupAmount || 0) : '') : '',
         tpt: showTopupCol ? (acc.topupText || '未补邮') : '',
-        d: (acc.orders || []).map((o) => ({
-          o: o.orderIdRaw || o.orderId || '',
-          t: formatTime(o.payTime) || '',
-          m: (o.models || []).map((md) => `${cleanModelLabel(md.label)}*${md.qty}`).join('，'),
-          a: round2(o.netAmount || 0)
-        }))
+                   d: (acc.orders || []).map((o) => {
+              const modelChips = (o.models || []).map((md) => {
+                const q = round2(md.qty);
+                const qtyText = Number.isInteger(q) ? String(q) : q.toFixed(2);
+                return `${cleanModelLabel(md.label)}*${qtyText}`;
+              });
+
+              const rawChips = (o.rawDetailItems || []).map((r) => {
+                const removed =
+                  r.partialRemoved ||
+                  r.qtyDelta <= 0 ||
+                  (r.refundStatus && /退款|售后|退货/.test(r.refundStatus) && r.qtyDelta < 0);
+                const q = round2(r.qty);
+                const qtyText = Number.isInteger(q) ? String(q) : q.toFixed(2);
+                return {
+                  m: cleanModelLabel(r.model),
+                  q: qtyText,
+                  rm: !!removed
+                };
+              });
+
+              const partialRemovedText =
+                o.partialRemovedList && o.partialRemovedList.length
+                  ? o.partialRemovedList
+                      .map((x) => `${cleanModelLabel(x.model)}*${x.qty}`)
+                      .join('，')
+                  : '';
+
+              const statusText = (o.detailRows || [])
+                .map((r) => `${cleanModelLabel(r.model)}: ${r.status || ''} ${r.refundStatus || ''}`.trim())
+                .join('，');
+
+              return {
+                o: o.orderIdRaw || o.orderId || '',
+                t: formatTime(o.payTime) || '',
+                a: round2(o.netAmount || 0),
+                rc: o.originalRowCount || 0,
+                pd: round2(o.partialDiff || 0),
+                pr: partialRemovedText,
+                ms: modelChips,
+                mt: modelChips.join('，'),
+                rt: rawChips,
+                st: statusText,
+                sn: o.sellerNotes || ''
+              };
+            })
       };
 
       phones.forEach((ph) => {
